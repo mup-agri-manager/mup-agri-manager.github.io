@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <!-- Remplacé par la valeur de --base-href au moment de `flutter build web` (par défaut « / »). -->
+  <base href="/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Reproduction, rappels qui sonnent, stocks, ventes et bénéfice : votre élevage sur téléphone et ordinateur.">
+
+  <!-- Aperçu du lien dans WhatsApp, Facebook, Messenger, LinkedIn, X… (image 1200 × 630). L'appli admin reçoit ses propres valeurs à la mise en ligne. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Farm Management">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:title" content="Farm Management : chaque animal compte">
+  <meta property="og:description" content="Reproduction, rappels qui sonnent, stocks, ventes et bénéfice : votre élevage sur téléphone et ordinateur.">
+  <meta property="og:url" content="https://mup-agri-manager.github.io/">
+  <meta property="og:image" content="https://mup-agri-manager.github.io/partage.jpg">
+  <meta property="og:image:secure_url" content="https://mup-agri-manager.github.io/partage.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Farm Management, chaque animal compte : le tableau de bord d'un élevage de lapins sur téléphone.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Farm Management : chaque animal compte">
+  <meta name="twitter:description" content="Reproduction, rappels qui sonnent, stocks, ventes et bénéfice : votre élevage sur téléphone et ordinateur.">
+  <meta name="twitter:image" content="https://mup-agri-manager.github.io/partage.jpg">
+  <meta name="theme-color" content="#17402F">
+
+  <!-- iPhone : « Sur l'écran d'accueil » ouvre Farm Management comme une appli -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Farm Management">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>Farm Management</title>
+  <link rel="manifest" href="manifest.json">
+
+  <script>
+    // Installer l'appli depuis le navigateur. Chrome et Edge (PC, Android) proposent l'installation :
+    // on garde cette invitation pour le bouton « Installer l'appli ». iPhone et Mac : marche à suivre.
+    (function () {
+      var invitation = null, installee = false;
+      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); invitation = e; });
+      window.addEventListener('appinstalled', function () { invitation = null; installee = true; });
+      window.fmInstallee = function () {
+        return installee || window.navigator.standalone === true ||
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: window-controls-overlay)').matches;
+      };
+      window.fmPeutInstaller = function () { return invitation !== null; };
+      window.fmInstaller = function () {
+        var e = invitation;
+        if (!e) return Promise.resolve('indisponible');
+        invitation = null;
+        return e.prompt().then(function () { return e.userChoice; })
+          .then(function (c) { return c && c.outcome ? c.outcome : 'dismissed'; })
+          .catch(function () { return 'indisponible'; });
+      };
+      // Notifications : autorisation, abonnement (même appli fermée), notification locale, vibration,
+      // et « Voir » d'une notification qui ouvre la bonne page (le service worker fm_sw.js transmet le lien).
+      var lienEnAttente = null, surLien = null;
+      function b64uEnOctets(t) {
+        var s = t.replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        var b = atob(s), o = new Uint8Array(b.length);
+        for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i);
+        return o;
+      }
+      function octetsEnB64u(buf) {
+        var o = new Uint8Array(buf), s = '';
+        for (var i = 0; i < o.length; i++) s += String.fromCharCode(o[i]);
+        return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('fm_sw.js').catch(function () {});
+        navigator.serviceWorker.addEventListener('message', function (e) {
+          if (!e.data || e.data.fm !== 'ouvrir') return;
+          if (surLien) surLien(e.data.lien); else lienEnAttente = e.data.lien;
+        });
+      }
+      window.fmNotif = {
+        etat: function () { return ('Notification' in window) ? Notification.permission : 'indisponible'; },
+        pushPossible: function () { return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window); },
+        demander: function () {
+          if (!('Notification' in window)) return Promise.resolve('indisponible');
+          return Promise.resolve(Notification.requestPermission()).then(function (r) { return r || Notification.permission; });
+        },
+        abonner: function (cle) {
+          if (!('serviceWorker' in navigator)) return Promise.resolve('');
+          var voulue = b64uEnOctets(cle);
+          return navigator.serviceWorker.ready.then(function (reg) {
+            return reg.pushManager.getSubscription().then(function (sub) {
+              if (sub && sub.options && sub.options.applicationServerKey &&
+                  octetsEnB64u(sub.options.applicationServerKey) !== cle) {
+                return sub.unsubscribe().then(function () { return null; });
+              }
+              return sub;
+            }).then(function (sub) {
+              return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: voulue });
+            });
+          }).then(function (sub) { return JSON.stringify(sub.toJSON()); }).catch(function () { return ''; });
+        },
+        montrer: function (titre, corps, lien, etiquette, urgent) {
+          if (!('Notification' in window) || Notification.permission !== 'granted') return Promise.resolve(false);
+          var options = { body: corps, icon: 'icons/Icon-192.png', badge: 'icons/badge-72.png', tag: etiquette || undefined,
+            renotify: !!etiquette, requireInteraction: !!urgent, vibrate: urgent ? [600, 300, 600, 300, 600] : [200, 100, 200],
+            data: { lien: new URL(lien || './', document.baseURI).href }, actions: [{ action: 'voir', title: 'Voir' }] };
+          if (!('serviceWorker' in navigator)) { try { new Notification(titre, options); return Promise.resolve(true); } catch (_) { return Promise.resolve(false); } }
+          return navigator.serviceWorker.ready.then(function (reg) { return reg.showNotification(titre, options); })
+            .then(function () { return true; }).catch(function () { return false; });
+        },
+        vibrer: function (motif) { try { return !!(navigator.vibrate && navigator.vibrate(motif)); } catch (_) { return false; } },
+        visible: function () { return document.visibilityState === 'visible'; },
+        surLien: function (f) { surLien = f; if (lienEnAttente) { var l = lienEnAttente; lienEnAttente = null; f(l); } },
+        ecranPartageable: function () { return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent); },
+      };
+      window.fmAppareil = function () {
+        var u = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'iphone';
+        if (/Android/.test(u)) return 'android';
+        if (/Firefox\//.test(u)) return 'firefox';
+        if (/Macintosh/.test(u) && /Safari\//.test(u) && !/Chrome|Chromium|Edg\//.test(u)) return 'mac_safari';
+        return 'pc';
+      };
+    })();
+  </script>
+
+  <style>
+    html, body { margin: 0; height: 100%; background: #17402F; }
+    #chargement {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff;
+    }
+    #chargement .nom { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+    #chargement .devise { color: #CFE3D7; font-size: 16px; }
+    #chargement .barre { width: 140px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
+    #chargement .barre span { display: block; width: 40%; height: 100%; background: #E58A32; border-radius: 3px; animation: va 1.2s ease-in-out infinite; }
+    @keyframes va { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+    @media (prefers-reduced-motion: reduce) { #chargement .barre span { animation: none; width: 100%; } }
+  </style>
+</head>
+<body>
+  <div id="chargement" aria-label="Chargement de Farm Management">
+    <svg width="72" height="72" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="15" fill="#2F7D57"/><path d="M12 26 L28 14 L44 26 V42 H12 Z" fill="#fff"/><rect x="23" y="30" width="10" height="12" rx="1.5" fill="#E58A32"/></svg>
+    <div class="nom">Farm Management</div>
+    <div class="devise">Chaque animal compte.</div>
+    <div class="barre"><span></span></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var e = document.getElementById('chargement');
+      if (e) e.remove();
+    });
+  </script>
+  <script>
+    // Toujours la dernière version, sans avoir à actualiser (même méthode que Zipp).
+    // La mise en ligne remplace 39-27f0794 par le numéro de la version et écrit fm_version.json.
+    (function () {
+      var ici = '39-27f0794';
+      window.fmVersion = ici.indexOf('__') === 0 ? '' : ici;
+      var lance = false;
+      function lancer() {
+        if (lance) return;
+        lance = true;
+        var s = document.createElement('script');
+        s.src = 'flutter_bootstrap.js?v=' + ici;
+        s.async = true;
+        document.body.appendChild(s);
+      }
+      function derniere() {
+        return fetch('fm_version.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { return j && j.v ? String(j.v) : null; })
+          .catch(function () { return null; });
+      }
+      function recharger(v) {
+        var u = new URL(location.href);
+        if (u.searchParams.get('v') === v) return false;
+        u.searchParams.set('v', v);
+        location.replace(u.toString());
+        return true;
+      }
+      if (ici.indexOf('__') === 0) { lancer(); return; }
+      var attente = setTimeout(lancer, 2500);
+      derniere().then(function (v) {
+        if (v && v !== ici && recharger(v)) { clearTimeout(attente); return; }
+        clearTimeout(attente);
+        lancer();
+      });
+      var bandeau = null;
+      function proposer(v) {
+        if (bandeau) return;
+        bandeau = document.createElement('button');
+        bandeau.textContent = 'Nouvelle version de Farm Management : toucher pour mettre à jour';
+        bandeau.setAttribute('style', 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;' +
+          'background:#17402F;color:#fff;border:0;border-radius:999px;padding:12px 20px;font:700 14px system-ui,sans-serif;' +
+          'box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;max-width:92vw');
+        bandeau.onclick = function () { recharger(v) || location.reload(); };
+        document.body.appendChild(bandeau);
+      }
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') return;
+        derniere().then(function (v) { if (v && v !== ici) proposer(v); });
+      });
+    })();
+  </script>
+</body>
+</html>
